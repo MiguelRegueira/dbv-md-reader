@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Position, Size, State, Window, WindowEvent};
 
 const FILE_NAME: &str = "window-state.json";
 const MAIN_LABEL: &str = "main";
@@ -158,12 +158,50 @@ fn state_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("Error resolviendo el directorio de datos: {}", e))
 }
 
+/// En macOS la geometría se guarda en PUNTOS: los «píxeles físicos» de `tao` son puntos × la escala de cada
+/// pantalla (o de la ventana), así que entre una pantalla 2× y otra 1× no forman un mismo sistema de coordenadas.
+/// En Windows y Linux no se toca nada (`scale` no se usa).
+///
+/// @spec RF-42
+fn saved_units(value: f64, scale: f64) -> f64 {
+    if cfg!(target_os = "macos") {
+        (value / scale).round()
+    } else {
+        value
+    }
+}
+
+/// Posición y tamaño en las mismas unidades en que se guardan (ver `saved_units`).
+fn window_position(x: i32, y: i32) -> Position {
+    if cfg!(target_os = "macos") {
+        tauri::LogicalPosition::new(x, y).into()
+    } else {
+        tauri::PhysicalPosition::new(x, y).into()
+    }
+}
+
+fn window_size(width: u32, height: u32) -> Size {
+    if cfg!(target_os = "macos") {
+        tauri::LogicalSize::new(width, height).into()
+    } else {
+        tauri::PhysicalSize::new(width, height).into()
+    }
+}
+
 fn monitors_of(window: &tauri::WebviewWindow) -> Vec<MonitorRect> {
     window
         .available_monitors()
         .map(|list| {
             list.iter()
-                .map(|m| MonitorRect { x: m.position().x, y: m.position().y, width: m.size().width, height: m.size().height })
+                .map(|m| {
+                    let units = |v: f64| saved_units(v, m.scale_factor());
+                    MonitorRect {
+                        x: units(m.position().x.into()) as i32,
+                        y: units(m.position().y.into()) as i32,
+                        width: units(m.size().width.into()) as u32,
+                        height: units(m.size().height.into()) as u32,
+                    }
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -177,11 +215,12 @@ pub fn restore(app: &AppHandle) {
         match plan_restore(&saved, &monitors_of(&window)) {
             Placement::Untouched => {}
             Placement::At { x, y, width, height } => {
-                let _ = window.set_size(PhysicalSize::new(width, height));
-                let _ = window.set_position(PhysicalPosition::new(x, y));
+                // Primero la posición: así el tamaño se aplica ya en la pantalla de destino.
+                let _ = window.set_position(window_position(x, y));
+                let _ = window.set_size(window_size(width, height));
             }
             Placement::Centered { width, height } => {
-                let _ = window.set_size(PhysicalSize::new(width, height));
+                let _ = window.set_size(window_size(width, height));
                 let _ = window.center();
             }
         }
@@ -229,20 +268,24 @@ pub fn apply_snapshot(state: &mut SavedState, snap: &Snapshot) {
 }
 
 fn snapshot_of_window(window: &Window) -> Snapshot {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let units = |v: f64| saved_units(v, scale);
     Snapshot {
         minimized: window.is_minimized().unwrap_or(false),
         maximized: window.is_maximized().unwrap_or(false),
-        position: window.outer_position().ok().map(|p| (p.x, p.y)),
-        size: window.inner_size().ok().map(|s| (s.width, s.height)),
+        position: window.outer_position().ok().map(|p| (units(p.x.into()) as i32, units(p.y.into()) as i32)),
+        size: window.inner_size().ok().map(|s| (units(s.width.into()) as u32, units(s.height.into()) as u32)),
     }
 }
 
 fn snapshot_of_webview(window: &tauri::WebviewWindow) -> Snapshot {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let units = |v: f64| saved_units(v, scale);
     Snapshot {
         minimized: window.is_minimized().unwrap_or(false),
         maximized: window.is_maximized().unwrap_or(false),
-        position: window.outer_position().ok().map(|p| (p.x, p.y)),
-        size: window.inner_size().ok().map(|s| (s.width, s.height)),
+        position: window.outer_position().ok().map(|p| (units(p.x.into()) as i32, units(p.y.into()) as i32)),
+        size: window.inner_size().ok().map(|s| (units(s.width.into()) as u32, units(s.height.into()) as u32)),
     }
 }
 
@@ -259,6 +302,17 @@ impl Memory {
                 eprintln!("[window_state] {}", err);
             }
         }
+    }
+}
+
+/// Escribe lo que hay en memoria al terminar la aplicación. En macOS `⌘Q` termina el proceso sin emitir
+/// `CloseRequested` ni `Destroyed`, así que sin esto la geometría se perdía.
+///
+/// @spec RF-42
+#[cfg(target_os = "macos")]
+pub fn flush_on_exit(app: &AppHandle) {
+    if let Some(memory) = app.try_state::<Memory>() {
+        memory.flush(app);
     }
 }
 
@@ -313,6 +367,14 @@ mod tests {
 
     fn saved(x: i32, y: i32, width: u32, height: u32) -> SavedState {
         SavedState { enabled: true, has_geometry: true, x, y, width, height, maximized: false }
+    }
+
+    /// @spec RF-42
+    #[test]
+    fn en_macos_se_guarda_en_puntos_y_en_el_resto_en_pixeles() {
+        let esperado = if cfg!(target_os = "macos") { 100.0 } else { 200.0 };
+        assert_eq!(saved_units(200.0, 2.0), esperado);
+        assert_eq!(saved_units(-1400.0, 1.0), -1400.0);
     }
 
     /// @spec RF-42

@@ -1298,6 +1298,12 @@ pub fn run() {
         })
         .expect("error while building tauri application")
         .run(|_app_handle, _event| {
+            // @spec RF-42 — ver `window_state::flush_on_exit`.
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                window_state::flush_on_exit(_app_handle);
+            }
+
             // macOS delivers "Open With"/double-click as an Apple Event, surfaced only through
             // this RunEvent — never through argv (see OpenedFileState's doc comment). Event
             // order is Opened -> Ready -> Window, so "no window yet" reliably means cold start.

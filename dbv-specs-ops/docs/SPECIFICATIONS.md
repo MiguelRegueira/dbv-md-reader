@@ -374,6 +374,7 @@
   4. **Preferencias ▸ «Recordar la posición y el tamaño de la ventana»** (marcada por defecto) controla solo la ventana, no el panel.
   5. **No se recuerda** el Modo Edición (RF-20: «todo documento empieza en modo lectura») ni «Fijar encima» (RF-19, ADR-023).
   6. **Plataformas:** Windows, Linux y macOS. En Wayland algunos compositores no dejan que la app coloque su ventana: allí se recuerdan solo tamaño y maximizado (limitación documentada, como en RF-19). Android: sin cambios.
+  7. **macOS (corrección):** la geometría se guarda en puntos, para que una ventana vuelva al mismo sitio y con el mismo tamaño entre pantallas de distinta escala, y se guarda también al salir con `⌘Q`. Prueba manual con una pantalla Retina y otra externa.
   7. **Criterios de aceptación:** test de la función que ajusta un rectángulo guardado a los monitores (dentro, medio fuera, monitor ausente, DPI distinto, maximizado); prueba manual en Windows cerrando y reabriendo, y editando el fichero de estado para simular una posición fuera de pantalla; banco e2e del panel (persistencia, prevalencia de la decisión manual, pestaña inexistente).
 
 - [ ] **RF-43: Tamaño de letra del editor, especificado 2026-10-19** *(issue #13 de johnblommers: el zoom solo afecta a la vista previa y el editor se queda pequeño)*:

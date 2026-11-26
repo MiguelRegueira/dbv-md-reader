@@ -7,6 +7,10 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Sin publicar]
 
+### Corregido
+- **macOS: la ventana principal vuelve donde estaba también en un monitor externo (RF-42).** Entre pantallas de distinta escala reaparecía a la mitad de posición y tamaño. La geometría pasa a guardarse en puntos; la guardada por versiones anteriores puede salir descolocada una vez.
+- **macOS: salir con `⌘Q` ya guarda la posición de la ventana (RF-42).**
+
 ---
 
 ## [0.20.1] - 2026-11-23
